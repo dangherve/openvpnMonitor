@@ -243,6 +243,13 @@ database without replication will only reflect local updates.
 - Real (public) client addresses are omitted from the JSON API unless enabled
   in the web config. VPN addresses are always displayed.
 
+## Woodpecker CI
+
+The root `.woodpecker.yml` runs Go tests, vet and Linux builds on pushes,
+pull requests and tags. Enable the repository in Woodpecker with a Docker-compatible
+agent. AMD64 and ARM64 binaries are built in `dist/` in the temporary workflow
+workspace. No artifact upload or deployment is configured.
+
 ## API and development
 
 `GET /api.php` provides JSON containing server/instance state, client state,
