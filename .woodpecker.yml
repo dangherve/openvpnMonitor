@@ -2,27 +2,23 @@ when:
   - event: [push, pull_request, tag]
 
 steps:
-  - name: test
+  - name: test-and-build
     image: golang:1.26
+    pull: false
     commands:
+      - 'echo "Woodpecker agent ID: $CI_AGENT_ID"'
+      - 'echo "Woodpecker agent labels: $CI_AGENT_LABELS"'
+      - go mod download
       - go mod verify
       - go test -race ./...
       - go vet ./...
-
-  - name: build
-    image: golang:1.26
-    environment:
-      CGO_ENABLED: "0"
-      GOOS: linux
-    commands:
       - mkdir -p dist
-      - GOARCH=amd64 go build -trimpath -o dist/openvpn-monitor-collector-linux-amd64 ./collector
-      - GOARCH=arm64 go build -trimpath -o dist/openvpn-monitor-collector-linux-arm64 ./collector
-    depends_on:
-      - test
+      - CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/openvpn-monitor-collector-linux-amd64 ./collector
+      - CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o dist/openvpn-monitor-collector-linux-arm64 ./collector
 
   - name: publish
     image: dangherve/ansible
+    pull: false
     when:
       - event: push
         branch: [master, chatgpt]
@@ -35,6 +31,8 @@ steps:
     commands:
       - |
         set -eu
+        echo "Woodpecker agent ID: $CI_AGENT_ID"
+        echo "Woodpecker agent labels: $CI_AGENT_LABELS"
         case "$CI_PIPELINE_EVENT" in
           tag)
             case "$CI_COMMIT_TAG" in
@@ -60,4 +58,4 @@ steps:
         ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$PUBLISH_HOST" "mkdir -p '$destination'"
         scp -o BatchMode=yes -o StrictHostKeyChecking=yes openvpn-monitor-collector-linux-* SHA256SUMS "$PUBLISH_HOST:$destination/"
     depends_on:
-      - build
+      - test-and-build
