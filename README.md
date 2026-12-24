@@ -247,7 +247,9 @@ database without replication will only reflect local updates.
 
 The root `.woodpecker.yml` runs Go tests, vet and Linux builds on pushes,
 pull requests and tags. Enable the repository in Woodpecker with a Docker-compatible
-agent. AMD64 and ARM64 binaries are built in `dist/` in the temporary workflow
+agent. Tests and builds share one container and dependency cache. Both steps
+log the Woodpecker agent ID and labels, and reuse locally cached images when
+available. AMD64 and ARM64 binaries are built in `dist/` in the temporary workflow
 workspace. The publish step uploads both binaries and SHA256SUMS over SSH/SCP.
 
 The publish step uses `dangherve/ansible` and its existing SSH configuration
