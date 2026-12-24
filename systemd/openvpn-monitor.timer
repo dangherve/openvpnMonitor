@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh OpenVPN client status
+
+[Timer]
+OnBootSec=10s
+OnUnitInactiveSec=10s
+AccuracySec=1s
+Unit=openvpn-monitor.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,18 @@
+[Unit]
+Description=Collect OpenVPN client status into MariaDB
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+ExecStart=/usr/bin/php /opt/openvpn-monitor/collector.php /etc/openvpn-monitor/collector.php
+TimeoutStartSec=60
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
