@@ -251,8 +251,10 @@ agent. AMD64 and ARM64 binaries are built in `dist/` in the temporary workflow
 workspace. The publish step uploads both binaries and SHA256SUMS over SSH/SCP.
 
 The publish step uses `dangherve/ansible` and its existing SSH configuration
-for host `ca`. No additional publication secrets are configured. The SSH
-account must have write access to `/var/ww/file/openvpnMonitor/` and a
+for host `ca`. No additional publication secrets are configured for this temporary setup.
+For long-term use, prefer a dedicated, restricted SSH account and Woodpecker
+secrets for publication credentials rather than credentials embedded in an image. The SSH
+account must have write access to `/var/www/file/openvpnMonitor/` and a
 verified host key must already be available in the image or agent configuration.
 Pushes to master publish to `latest/`, tags to `versions/<tag>/`, and pushes
 to chatgpt publish to `dev/` when `DEV_MODE` is `true` in `.woodpecker.yml`.
