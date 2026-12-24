@@ -31,7 +31,7 @@ steps:
       # Temporary development publication. Set to "false" to disable.
       DEV_MODE: "true"
       PUBLISH_HOST: ca
-      PUBLISH_DIRECTORY: /var/ww/file/openvpnMonitor
+      PUBLISH_DIRECTORY: /var/www/file/openvpnMonitor
     commands:
       - |
         set -eu
