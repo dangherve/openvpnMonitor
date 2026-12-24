@@ -55,7 +55,7 @@ steps:
         cd dist
         sha256sum openvpn-monitor-collector-linux-* > SHA256SUMS
         destination="$PUBLISH_DIRECTORY/$target"
-        ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$PUBLISH_HOST" "mkdir -p '$destination'"
-        scp -o BatchMode=yes -o StrictHostKeyChecking=yes openvpn-monitor-collector-linux-* SHA256SUMS "$PUBLISH_HOST:$destination/"
+        ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$PUBLISH_HOST" "mkdir -p '$destination'"
+        scp -o BatchMode=yes -o StrictHostKeyChecking=accept-new openvpn-monitor-collector-linux-* SHA256SUMS "$PUBLISH_HOST:$destination/"
     depends_on:
       - test-and-build
