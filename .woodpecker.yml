@@ -1,0 +1,22 @@
+when:
+  - event: [push, pull_request, tag]
+
+steps:
+  - name: test
+    image: golang:1.26
+    commands:
+      - go mod verify
+      - go test -race ./...
+      - go vet ./...
+
+  - name: build
+    image: golang:1.26
+    environment:
+      CGO_ENABLED: "0"
+      GOOS: linux
+    commands:
+      - mkdir -p dist
+      - GOARCH=amd64 go build -trimpath -o dist/openvpn-monitor-collector-linux-amd64 ./collector
+      - GOARCH=arm64 go build -trimpath -o dist/openvpn-monitor-collector-linux-arm64 ./collector
+    depends_on:
+      - test
