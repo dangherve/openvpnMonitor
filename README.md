@@ -52,17 +52,19 @@ On each independent database, import the schema once as a database administrator
 mariadb < /opt/openvpn-monitor/database/schema.sql
 ```
 
-Create separate local accounts with unique strong passwords. Example for a
-database on the same host as PHP:
+Create separate accounts with unique strong passwords. Example for the
+default local TCP connection (127.0.0.1):
 
 ```sql
-CREATE USER 'openvpn_collector'@'localhost' IDENTIFIED BY 'REPLACE_COLLECTOR_PASSWORD';
-GRANT SELECT, INSERT, UPDATE ON openvpn_monitor.* TO 'openvpn_collector'@'localhost';
+CREATE USER 'openvpn_collector'@'127.0.0.1' IDENTIFIED BY 'REPLACE_COLLECTOR_PASSWORD';
+GRANT SELECT, INSERT, UPDATE ON openvpn_monitor.* TO 'openvpn_collector'@'127.0.0.1';
 
-CREATE USER 'openvpn_reader'@'localhost' IDENTIFIED BY 'REPLACE_READER_PASSWORD';
-GRANT SELECT ON openvpn_monitor.* TO 'openvpn_reader'@'localhost';
+CREATE USER 'openvpn_reader'@'127.0.0.1' IDENTIFIED BY 'REPLACE_READER_PASSWORD';
+GRANT SELECT ON openvpn_monitor.* TO 'openvpn_reader'@'127.0.0.1';
 ```
 
+For a Unix socket connection, use `@'localhost'` instead; for a remote
+database, grant access to the actual connecting host rather than a wildcard.
 Coordinate database/schema and account provisioning with your replication role
 to avoid executing duplicate DDL through bidirectional replication.
 
@@ -74,12 +76,50 @@ install -m 0600 -o root -g root /opt/openvpn-monitor/config/collector.example.ym
 install -m 0640 -o root -g www-data /opt/openvpn-monitor/config/web.example.php /etc/openvpn-monitor/web.php
 ```
 
-Edit both files to set credentials. The Go collector uses a Unix socket by default; TCP is also supported, with optional certificate-verified TLS (system trust store). The collector example is for France. For
-Canada set `server` to `ca`, timezone to the host's actual OpenVPN timezone,
+Edit both files to set the database connection and credentials. The collector
+example is for France. For Canada set `server` to `ca`, timezone to the host's actual OpenVPN timezone,
 and use `tcpCA` and `udpCA` with their actual status paths.
 The web example expects all four instances, so unknown instances are visible
 before replication is available. The dashboard also discovers any stored
 instances automatically.
+
+#### MariaDB connection settings
+
+Both configuration files accept the same explicit connection fields:
+
+| Setting | Meaning |
+| --- | --- |
+| `host` | MariaDB hostname or IP address (bare IPv6 supported) |
+| `port` | TCP port, default 3306 |
+| `socket` | Absolute Unix socket path, instead of host and port |
+| `name` | Database name, default `openvpn_monitor` |
+| `user` | Database username |
+| `password` | Database password |
+
+The examples use TCP to `127.0.0.1:3306`. To use a local Unix socket,
+replace both `host` and `port` with
+`socket: /run/mysqld/mysqld.sock` in YAML, or
+`'socket' => '/run/mysqld/mysqld.sock'` in the PHP database array.
+If no connection fields are specified, the Unix socket is the default.
+For a custom database host, set `host` and `port` independently on each
+collector and web application; they need not use the same credentials.
+
+For remote databases, restrict the grants to the connecting host and use a
+private network or certificate-verified TLS. The Go collector supports
+`tls: true` with the system trust store. The PHP web configuration supports
+`'tls_ca' => '/path/to/ca.pem'` for verified TCP TLS. Use a hostname or IP
+matching the certificate. The explicit PHP host `localhost` is mapped to
+`127.0.0.1` so PDO cannot silently ignore the TCP port; use a socket setting
+for local Unix connections.
+
+The existing Go `network`/`address` format and PHP `dsn` format continue
+to work. Do not mix the combined legacy address or DSN with the new explicit
+connection fields.
+
+`database/schema.sql` creates the default database. If using a custom database
+name, adjust the initial CREATE DATABASE and USE statements in your deployment
+copy of the schema and grant the collector and web accounts access to that
+database. No table schema change is needed.
 
 Each physical collector must use a unique, stable server identifier. Instance
 names need only be unique within the server. Use the same Common Name across
@@ -215,6 +255,7 @@ Run the parser regression tests and syntax checks:
 ```sh
 go test -race ./...
 go vet ./...
+php tests/database.php
 find . -name '*.php' -exec php -l {} \;
 node --check public/script.js
 ```

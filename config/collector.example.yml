@@ -3,13 +3,14 @@ timezone: Europe/Paris
 poll_interval: 10 # Seconds between completed polls for each instance.
 
 database:
-  network: unix
-  address: /run/mysqld/mysqld.sock
+  host: 127.0.0.1
+  port: 3306
   name: openvpn_monitor
   user: openvpn_collector
   password: "CHANGE_ME"
-  # For a TCP server use network: tcp, address: "127.0.0.1:3306".
-  # tls: true # Enable certificate-verified TLS for TCP connections.
+  # For a local Unix socket, replace host and port with:
+  # socket: /run/mysqld/mysqld.sock
+  # tls: true # Optional certificate-verified TLS for TCP.
 
 instances:
   tcpFR:

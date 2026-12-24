@@ -3,9 +3,12 @@ package main
 import (
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-sql-driver/mysql"
@@ -14,7 +17,10 @@ import (
 
 type databaseConfig struct {
 	Network  string `yaml:"network"`
-	Address  string `yaml:"address"`
+	Address  string `yaml:"address"` // Legacy combined address.
+	Host     string `yaml:"host"`
+	Port     *int   `yaml:"port"`
+	Socket   string `yaml:"socket"`
 	Name     string `yaml:"name"`
 	User     string `yaml:"user"`
 	Password string `yaml:"password"`
@@ -41,8 +47,7 @@ func loadConfig(path string) (config, *time.Location, error) {
 	c := config{
 		PollInterval: 10,
 		Database: databaseConfig{
-			Network: "unix",
-			Name:    "openvpn_monitor",
+			Name: "openvpn_monitor",
 		},
 	}
 	file, err := os.Open(path)
@@ -73,20 +78,8 @@ func loadConfig(path string) (config, *time.Location, error) {
 	if err != nil {
 		return c, nil, fmt.Errorf("invalid timezone: %w", err)
 	}
-	if c.Database.Address == "" {
-		switch c.Database.Network {
-		case "unix":
-			c.Database.Address = "/run/mysqld/mysqld.sock"
-		case "tcp":
-			c.Database.Address = "127.0.0.1:3306"
-		}
-	}
-	if (c.Database.Network != "unix" && c.Database.Network != "tcp") ||
-		c.Database.Name == "" || c.Database.User == "" {
-		return c, nil, fmt.Errorf("invalid database configuration")
-	}
-	if c.Database.Network == "unix" && (!filepath.IsAbs(c.Database.Address) || c.Database.TLS) {
-		return c, nil, fmt.Errorf("unix database connections require an absolute socket path and no TLS")
+	if err := c.Database.resolveAddress(); err != nil {
+		return c, nil, err
 	}
 	for name, instance := range c.Instances {
 		if instance.StaleTimeout == 0 {
@@ -100,6 +93,81 @@ func loadConfig(path string) (config, *time.Location, error) {
 		c.Instances[name] = instance
 	}
 	return c, location, nil
+}
+
+// resolveAddress accepts explicit host/port or socket, while preserving the
+// v0.2 network/address format. No connection settings means the old Unix default.
+func (c *databaseConfig) resolveAddress() error {
+	if c.Name == "" || c.User == "" {
+		return fmt.Errorf("database name and user are required")
+	}
+	explicitTCP := c.Host != "" || c.Port != nil
+	if c.Address != "" && (explicitTCP || c.Socket != "") {
+		return fmt.Errorf("database address cannot be combined with host, port or socket")
+	}
+	if explicitTCP && c.Socket != "" {
+		return fmt.Errorf("database socket cannot be combined with host or port")
+	}
+	if c.Network == "" {
+		if explicitTCP {
+			c.Network = "tcp"
+		} else {
+			c.Network = "unix"
+		}
+	}
+	switch c.Network {
+	case "unix":
+		if explicitTCP || c.TLS {
+			return fmt.Errorf("unix database connections cannot use host, port or TLS")
+		}
+		if c.Socket != "" {
+			c.Address = c.Socket
+		}
+		if c.Address == "" {
+			c.Address = "/run/mysqld/mysqld.sock"
+		}
+		if !filepath.IsAbs(c.Address) {
+			return fmt.Errorf("unix database connections require an absolute socket path")
+		}
+	case "tcp":
+		if c.Socket != "" {
+			return fmt.Errorf("TCP database connections cannot use a Unix socket")
+		}
+		if c.Address == "" {
+			host := c.Host
+			if host == "" {
+				host = "127.0.0.1"
+			}
+			port := 3306
+			if c.Port != nil {
+				port = *c.Port
+			}
+			if port < 1 || port > 65535 || !validDatabaseHost(host) {
+				return fmt.Errorf("invalid database host or port")
+			}
+			c.Address = net.JoinHostPort(host, strconv.Itoa(port))
+		} else {
+			host, port, err := net.SplitHostPort(c.Address)
+			// The previous driver also accepted a host without an explicit port.
+			if err != nil && validDatabaseHost(c.Address) {
+				c.Address = net.JoinHostPort(c.Address, "3306")
+				return nil
+			}
+			n, portErr := strconv.Atoi(port)
+			if err != nil || portErr != nil || n < 1 || n > 65535 || !validDatabaseHost(host) {
+				return fmt.Errorf("invalid legacy TCP database address")
+			}
+		}
+	default:
+		return fmt.Errorf("database network must be unix or tcp")
+	}
+	return nil
+}
+
+func validDatabaseHost(host string) bool {
+	// Use a bare IPv6 address; net.JoinHostPort adds the brackets.
+	return net.ParseIP(host) != nil ||
+		(host != "" && !strings.ContainsAny(host, ":[]; /\\\t\r\n\x00"))
 }
 
 func (c databaseConfig) driverConfig() *mysql.Config {
