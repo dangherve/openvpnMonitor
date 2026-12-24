@@ -1,3 +1,5 @@
 /config/collector.php
+/config/collector.yml
 /config/web.php
 *.log
+/openvpn-monitor-collector

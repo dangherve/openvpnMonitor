@@ -1,12 +1,12 @@
 # OpenVPN Monitor
 
-A small PHP/MariaDB dashboard for monitoring multiple OpenVPN server instances.
+A small Go/PHP/MariaDB dashboard for monitoring multiple OpenVPN server instances.
 Designed for autonomous servers in France and Canada, each with TCP and UDP
 instances and its own MariaDB database.
 
 ## Architecture
 
-Each physical server runs a root PHP CLI collector (reads only the local status
+Each physical server runs a persistent root Go collector (reads only the local status
 files) and a PHP web interface (read-only database user). The collector updates
 the database whether or not a browser is open. Replicate the database separately
 to give both interfaces a global view; they do not communicate directly.
@@ -18,13 +18,14 @@ Unknown means the status is stale, unavailable, or not yet replicated.
 
 ## Requirements
 
-- PHP 8.1+ with PDO MySQL (CLI and Apache/PHP-FPM).
+- PHP 8.1+ with PDO MySQL for Apache/PHP-FPM.
+- Go 1.22+ to build the collector (use a currently supported Go release); only the compiled binary is required at runtime.
 - MariaDB 10.6+ (InnoDB).
 - OpenVPN running in multi-client server mode with a status file.
-- Linux with systemd for scheduled collection (or run the CLI with another scheduler).
+- Linux with systemd for continuous collection (or use the CLI in single-run mode).
 - Synchronized system clocks on all hosts (NTP).
 
-No Composer, Node.js, framework or web CDN is needed at runtime.
+No Composer, Node.js, PHP CLI, Go runtime, framework or web CDN is needed by the collector at runtime. The web interface still uses PHP.
 
 ## Installation
 
@@ -32,7 +33,7 @@ On Debian/Ubuntu, install the PHP packages you need (assuming MariaDB and Apache
 are already installed):
 
 ```sh
-apt install php-cli php-mysql
+apt install php-mysql
 # If using Apache mod_php:
 apt install libapache2-mod-php
 ```
@@ -69,11 +70,11 @@ to avoid executing duplicate DDL through bidirectional replication.
 
 ```sh
 install -d -m 0750 -o root -g www-data /etc/openvpn-monitor
-install -m 0600 -o root -g root /opt/openvpn-monitor/config/collector.example.php /etc/openvpn-monitor/collector.php
+install -m 0600 -o root -g root /opt/openvpn-monitor/config/collector.example.yml /etc/openvpn-monitor/collector.yml
 install -m 0640 -o root -g www-data /opt/openvpn-monitor/config/web.example.php /etc/openvpn-monitor/web.php
 ```
 
-Edit both files to set credentials. The collector example is for France. For
+Edit both files to set credentials. The Go collector uses a Unix socket by default; TCP is also supported, with optional certificate-verified TLS (system trust store). The collector example is for France. For
 Canada set `server` to `ca`, timezone to the host's actual OpenVPN timezone,
 and use `tcpCA` and `udpCA` with their actual status paths.
 The web example expects all four instances, so unknown instances are visible
@@ -100,25 +101,53 @@ Version 1 uses configured timezone for its local timestamps; versions 2 and 3
 use epochs. Keep `stale_timeout` comfortably above the status-writing interval
 and expected replication lag. Default: 60 seconds. Duplicate Common Names
 within a single instance are deliberately rejected; `duplicate-cn` is not
-supported in this initial version.
+supported.
 
 ### Collector
 
-Run once before enabling the timer:
+Build the collector on your development/build machine (or the server if Go is
+installed). The pinned modules are the MySQL/MariaDB driver and YAML parser.
 
 ```sh
-sudo php /opt/openvpn-monitor/collector.php
-sudo install -m 0644 /opt/openvpn-monitor/systemd/openvpn-monitor.{service,timer} /etc/systemd/system/
+cd /opt/openvpn-monitor
+CGO_ENABLED=0 go build -trimpath -o openvpn-monitor-collector ./collector
+sudo install -m 0755 -o root -g root openvpn-monitor-collector /usr/local/bin/
+```
+
+To build for another Linux architecture, set `GOOS=linux GOARCH=amd64` or
+`GOOS=linux GOARCH=arm64` in the build command and copy the resulting binary
+to the target server.
+
+Run once before enabling the service. If updating from v0.1, stop and disable
+the old timer first (only one collector may own an instance). The MariaDB schema
+and web configuration do not change. Replace the old PHP collector settings
+with `collector.yml`; remove the obsolete PHP config and timer unit after
+a successful migration.
+
+```sh
+# On upgrades only, before running the Go collector:
+# sudo systemctl disable --now openvpn-monitor.timer
+# sudo systemctl stop openvpn-monitor.service
+# sudo rm -f /etc/systemd/system/openvpn-monitor.timer
+
+sudo /usr/local/bin/openvpn-monitor-collector --once
+sudo install -m 0644 /opt/openvpn-monitor/systemd/openvpn-monitor.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now openvpn-monitor.timer
-systemctl list-timers openvpn-monitor.timer
+sudo systemctl enable --now openvpn-monitor.service
+systemctl status openvpn-monitor.service
 journalctl -u openvpn-monitor.service
 ```
 
-The collector runs about every 10 seconds after the previous run completes.
-It works per instance with one transaction for a valid snapshot. A bad,
-missing or stale file never marks every client disconnected. Errors are logged
-to the journal; the other instances continue to be collected.
+By default the collector runs continuously, starting an independent worker for
+each instance and pooling database connections across workers. Each worker
+polls immediately and then waits `poll_interval` seconds after finishing
+(default 10). No overlapping polls occur within a worker. A valid snapshot is
+committed in one transaction; a bad, missing or stale file never marks every
+client disconnected. Errors are logged and workers retry, including after a
+database outage. SIGTERM stops the service gracefully. Use `--config PATH` to
+select an alternative configuration; `--once` returns nonzero if any instance
+fails. Keep the polling interval and expected replication lag below
+`stale_timeout`.
 
 ### Apache
 
@@ -184,7 +213,8 @@ the dashboard. The dashboard automatically refreshes at the configured interval
 Run the parser regression tests and syntax checks:
 
 ```sh
-php tests/parser.php
+go test -race ./...
+go vet ./...
 find . -name '*.php' -exec php -l {} \;
 node --check public/script.js
 ```

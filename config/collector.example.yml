@@ -1,0 +1,22 @@
+server: fr
+timezone: Europe/Paris
+poll_interval: 10 # Seconds between completed polls for each instance.
+
+database:
+  network: unix
+  address: /run/mysqld/mysqld.sock
+  name: openvpn_monitor
+  user: openvpn_collector
+  password: "CHANGE_ME"
+  # For a TCP server use network: tcp, address: "127.0.0.1:3306".
+  # tls: true # Enable certificate-verified TLS for TCP connections.
+
+instances:
+  tcpFR:
+    path: /var/log/openvpn/tcp-status.log
+    protocol: tcp
+    stale_timeout: 60
+  udpFR:
+    path: /var/log/openvpn/udp-status.log
+    protocol: udp
+    stale_timeout: 60
