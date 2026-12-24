@@ -20,3 +20,58 @@ steps:
       - GOARCH=arm64 go build -trimpath -o dist/openvpn-monitor-collector-linux-arm64 ./collector
     depends_on:
       - test
+
+  - name: publish
+    image: alpine:3.23
+    when:
+      - event: push
+        branch: [master, chatgpt]
+      - event: tag
+    environment:
+      # Temporary development publication. Set to "false" to disable.
+      DEV_MODE: "true"
+      PUBLISH_HOST:
+        from_secret: publish_host
+      PUBLISH_PORT:
+        from_secret: publish_port
+      PUBLISH_USER:
+        from_secret: publish_user
+      PUBLISH_KEY:
+        from_secret: publish_key
+      PUBLISH_KNOWN_HOSTS:
+        from_secret: publish_known_hosts
+    commands:
+      - |
+        set -eu
+        case "$CI_PIPELINE_EVENT" in
+          tag)
+            case "$CI_COMMIT_TAG" in
+              ""|*[!a-zA-Z0-9._-]*|.|..) exit 1 ;;
+            esac
+            target="versions/$CI_COMMIT_TAG"
+            ;;
+          push)
+            case "$CI_COMMIT_BRANCH" in
+              master) target=latest ;;
+              chatgpt)
+                [ "$DEV_MODE" = true ] || exit 0
+                target=dev
+                ;;
+              *) exit 0 ;;
+            esac
+            ;;
+          *) exit 0 ;;
+        esac
+        apk add --no-cache openssh-client
+        umask 077
+        mkdir -p "$HOME/.ssh"
+        printf '%s\n' "$PUBLISH_KEY" > "$HOME/.ssh/publish_key"
+        printf '%s\n' "$PUBLISH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+        trap 'rm -f "$HOME/.ssh/publish_key"' EXIT
+        cd dist
+        sha256sum openvpn-monitor-collector-linux-* > SHA256SUMS
+        destination="/var/www/downloads/openvpnMonitor/$target"
+        ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i "$HOME/.ssh/publish_key" -p "$PUBLISH_PORT" "$PUBLISH_USER@$PUBLISH_HOST" "mkdir -p '$destination'"
+        scp -o BatchMode=yes -o StrictHostKeyChecking=yes -i "$HOME/.ssh/publish_key" -P "$PUBLISH_PORT" openvpn-monitor-collector-linux-* SHA256SUMS "$PUBLISH_USER@$PUBLISH_HOST:$destination/"
+    depends_on:
+      - build
