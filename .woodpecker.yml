@@ -22,7 +22,7 @@ steps:
       - test
 
   - name: publish
-    image: alpine:3.23
+    image: dangherve/ansible
     when:
       - event: push
         branch: [master, chatgpt]
@@ -30,16 +30,8 @@ steps:
     environment:
       # Temporary development publication. Set to "false" to disable.
       DEV_MODE: "true"
-      PUBLISH_HOST:
-        from_secret: publish_host
-      PUBLISH_PORT:
-        from_secret: publish_port
-      PUBLISH_USER:
-        from_secret: publish_user
-      PUBLISH_KEY:
-        from_secret: publish_key
-      PUBLISH_KNOWN_HOSTS:
-        from_secret: publish_known_hosts
+      PUBLISH_HOST: ca
+      PUBLISH_DIRECTORY: /var/ww/file/openvpnMonitor
     commands:
       - |
         set -eu
@@ -62,16 +54,10 @@ steps:
             ;;
           *) exit 0 ;;
         esac
-        apk add --no-cache openssh-client
-        umask 077
-        mkdir -p "$HOME/.ssh"
-        printf '%s\n' "$PUBLISH_KEY" > "$HOME/.ssh/publish_key"
-        printf '%s\n' "$PUBLISH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
-        trap 'rm -f "$HOME/.ssh/publish_key"' EXIT
         cd dist
         sha256sum openvpn-monitor-collector-linux-* > SHA256SUMS
-        destination="/var/www/downloads/openvpnMonitor/$target"
-        ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i "$HOME/.ssh/publish_key" -p "$PUBLISH_PORT" "$PUBLISH_USER@$PUBLISH_HOST" "mkdir -p '$destination'"
-        scp -o BatchMode=yes -o StrictHostKeyChecking=yes -i "$HOME/.ssh/publish_key" -P "$PUBLISH_PORT" openvpn-monitor-collector-linux-* SHA256SUMS "$PUBLISH_USER@$PUBLISH_HOST:$destination/"
+        destination="$PUBLISH_DIRECTORY/$target"
+        ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$PUBLISH_HOST" "mkdir -p '$destination'"
+        scp -o BatchMode=yes -o StrictHostKeyChecking=yes openvpn-monitor-collector-linux-* SHA256SUMS "$PUBLISH_HOST:$destination/"
     depends_on:
       - build
