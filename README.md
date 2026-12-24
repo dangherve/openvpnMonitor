@@ -250,10 +250,10 @@ pull requests and tags. Enable the repository in Woodpecker with a Docker-compat
 agent. AMD64 and ARM64 binaries are built in `dist/` in the temporary workflow
 workspace. The publish step uploads both binaries and SHA256SUMS over SSH/SCP.
 
-Configure Woodpecker repository secrets `publish_host`, `publish_port`,
-`publish_user`, `publish_key` and `publish_known_hosts` (verified SSH host key).
-Use a dedicated SSH account with write access to
-`/var/www/downloads/openvpnMonitor/` on the destination server.
+The publish step uses `dangherve/ansible` and its existing SSH configuration
+for host `ca`. No additional publication secrets are configured. The SSH
+account must have write access to `/var/ww/file/openvpnMonitor/` and a
+verified host key must already be available in the image or agent configuration.
 Pushes to master publish to `latest/`, tags to `versions/<tag>/`, and pushes
 to chatgpt publish to `dev/` when `DEV_MODE` is `true` in `.woodpecker.yml`.
 Set it to `false` to disable development uploads. Pull requests never publish.
