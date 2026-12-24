@@ -257,7 +257,9 @@ for host `ca`. No additional publication secrets are configured for this tempora
 For long-term use, prefer a dedicated, restricted SSH account and Woodpecker
 secrets for publication credentials rather than credentials embedded in an image. The SSH
 account must have write access to `/var/www/file/openvpnMonitor/` and a
-verified host key must already be available in the image or agent configuration.
+host key is accepted on first connection (`StrictHostKeyChecking=accept-new`).
+Changed known keys are rejected, but ephemeral containers may not retain known_hosts.
+Restore strict verification with a pinned host key when migrating to secrets.
 Pushes to master publish to `latest/`, tags to `versions/<tag>/`, and pushes
 to chatgpt publish to `dev/` when `DEV_MODE` is `true` in `.woodpecker.yml`.
 Set it to `false` to disable development uploads. Pull requests never publish.
