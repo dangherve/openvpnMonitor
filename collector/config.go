@@ -177,7 +177,7 @@ func (c databaseConfig) driverConfig() *mysql.Config {
 	d.Net = c.Network
 	d.Addr = c.Address
 	d.DBName = c.Name
-	d.Params = map[string]string{"charset": "utf8mb4"}
+	d.Apply(mysql.Charset("utf8mb4", ""))
 	d.Timeout = 5 * time.Second
 	d.ReadTimeout = 10 * time.Second
 	d.WriteTimeout = 10 * time.Second
